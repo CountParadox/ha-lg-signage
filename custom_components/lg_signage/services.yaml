@@ -1,0 +1,16 @@
+send_command:
+  target:
+    entity:
+      integration: lg_signage
+      domain: media_player
+  fields:
+    command:
+      required: true
+      example: "kf"
+      selector:
+        text:
+    data:
+      default: "ff"
+      example: "0d"
+      selector:
+        text:

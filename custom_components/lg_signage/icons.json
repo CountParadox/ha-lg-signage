@@ -1,0 +1,59 @@
+{
+  "entity": {
+    "number": {
+      "backlight": {
+        "default": "mdi:brightness-7"
+      },
+      "brightness": {
+        "default": "mdi:brightness-6"
+      },
+      "contrast": {
+        "default": "mdi:contrast-circle"
+      },
+      "color": {
+        "default": "mdi:palette"
+      },
+      "sharpness": {
+        "default": "mdi:image-filter-center-focus"
+      }
+    },
+    "select": {
+      "picture_mode": {
+        "default": "mdi:image-multiple"
+      },
+      "energy_saving": {
+        "default": "mdi:leaf"
+      },
+      "sound_mode": {
+        "default": "mdi:equalizer"
+      },
+      "aspect_ratio": {
+        "default": "mdi:aspect-ratio"
+      }
+    },
+    "switch": {
+      "screen_off": {
+        "default": "mdi:monitor-off"
+      },
+      "remote_lock": {
+        "default": "mdi:lock"
+      },
+      "osd": {
+        "default": "mdi:message-text"
+      },
+      "wake_on_lan": {
+        "default": "mdi:lan-connect"
+      }
+    },
+    "remote": {
+      "remote": {
+        "default": "mdi:remote"
+      }
+    }
+  },
+  "services": {
+    "send_command": {
+      "service": "mdi:console"
+    }
+  }
+}

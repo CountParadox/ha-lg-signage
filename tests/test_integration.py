@@ -1,0 +1,174 @@
+"""Set the integration up inside Home Assistant against the simulated display.
+
+Skipped unless pytest-homeassistant-custom-component is installed.
+"""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+pytest.importorskip("pytest_homeassistant_custom_component")
+
+from homeassistant.core import HomeAssistant  # noqa: E402
+from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+from test_api import FakeDisplay  # noqa: E402
+
+DOMAIN = "lg_signage"
+PLAYER = "media_player.lobby_screen"
+
+
+@pytest.fixture(autouse=True)
+def _enable(enable_custom_integrations):
+    """Load custom_components."""
+
+
+@pytest.fixture
+async def fake_display():
+    fake = FakeDisplay()
+    await fake.start()
+    yield fake
+    await fake.stop()
+
+
+async def _add(hass: HomeAssistant, fake: FakeDisplay) -> None:
+    """Add the display through the config flow, as a user would."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] == "form"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"host": "127.0.0.1", "port": fake.port, "set_id": 1, "name": "Lobby screen"},
+    )
+    assert result["type"] == "create_entry", result
+    await hass.async_block_till_done()
+    entry = result["result"]
+    assert entry.unique_id == "a8:23:fe:a2:41:ce"
+    assert entry.data["mac"] == "a8:23:fe:a2:41:ce"
+    assert entry.data["model"] == "43SM5KE-BJ"
+
+
+async def test_config_flow_cannot_connect(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"host": "127.0.0.1", "port": 9, "set_id": 1}
+    )
+    assert result["type"] == "form"
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_entities_and_control(hass: HomeAssistant, fake_display: FakeDisplay) -> None:
+    await _add(hass, fake_display)
+
+    player = hass.states.get(PLAYER)
+    assert player.state == "on"
+    assert player.attributes["source"] == "HDMI 1"
+    assert player.attributes["source_list"] == [
+        "HDMI 1",
+        "HDMI 2",
+        "HDMI 3 / OPS / DVI-D",
+        "DisplayPort",
+        "webOS player",
+        "Multi screen",
+    ]
+    assert player.attributes["volume_level"] == 0.13
+    assert player.attributes["is_volume_muted"] is False
+    assert hass.states.get("number.lobby_screen_backlight").state == "85"
+    assert hass.states.get("number.lobby_screen_sharpness").attributes["max"] == 50
+    assert hass.states.get("select.lobby_screen_picture_mode").state == "General"
+    assert hass.states.get("select.lobby_screen_energy_saving").attributes["options"] == [
+        "Off",
+        "Minimum",
+        "Medium",
+        "Maximum",
+        "Automatic",
+    ]
+    assert hass.states.get("switch.lobby_screen_screen_off").state == "off"
+    assert hass.states.get("switch.lobby_screen_wake_on_lan").state == "on"
+    assert hass.states.get("sensor.lobby_screen_temperature").state == "39"
+    assert hass.states.get("remote.lobby_screen_remote").state == "on"
+
+    async def call(domain, service, entity_id, **data):
+        return await hass.services.async_call(
+            domain, service, {"entity_id": entity_id, **data}, blocking=True
+        )
+
+    await call("media_player", "select_source", PLAYER, source="DisplayPort")
+    assert fake_display.values["xb"] == 0xC0
+    assert hass.states.get(PLAYER).attributes["source"] == "DisplayPort"
+
+    await call("media_player", "volume_set", PLAYER, volume_level=0.4)
+    assert fake_display.values["kf"] == 40
+    await call("media_player", "volume_mute", PLAYER, is_volume_muted=True)
+    assert fake_display.values["ke"] == 0
+    assert hass.states.get(PLAYER).attributes["is_volume_muted"] is True
+
+    await call("number", "set_value", "number.lobby_screen_backlight", value=30)
+    assert fake_display.values["mg"] == 30
+    await call("select", "select_option", "select.lobby_screen_picture_mode", option="APS")
+    assert fake_display.values["dx"] == 0x08
+    await call("switch", "turn_on", "switch.lobby_screen_screen_off")
+    assert fake_display.values["kd"] == 1
+
+    await call("remote", "send_command", "remote.lobby_screen_remote", command=["menu", "5B"])
+    assert fake_display.keys == [0x43, 0x5B]
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        "send_command",
+        {"entity_id": PLAYER, "command": "dn"},
+        blocking=True,
+        return_response=True,
+    )
+    assert response == {PLAYER: {"response": "27"}}
+
+
+async def test_power_off_and_wake(hass: HomeAssistant, fake_display: FakeDisplay) -> None:
+    await _add(hass, fake_display)
+
+    await hass.services.async_call(
+        "media_player", "turn_off", {"entity_id": PLAYER}, blocking=True
+    )
+    assert fake_display.online is False
+    assert hass.states.get(PLAYER).state == "off"
+    assert hass.states.get("number.lobby_screen_backlight").state == "unavailable"
+
+    def wake(mac, addresses):
+        # The magic packet switches the display back on.
+        assert mac == "a8:23:fe:a2:41:ce"
+        assert addresses == ["255.255.255.255", "127.0.0.1"]
+        fake_display.online = True
+        fake_display.values["ka"] = 1
+
+    with (
+        patch("custom_components.lg_signage.coordinator.send_wake_on_lan", wake),
+        patch("custom_components.lg_signage.coordinator.WAKE_RETRY_SECONDS", 0),
+    ):
+        await hass.services.async_call(
+            "media_player", "turn_on", {"entity_id": PLAYER}, blocking=True
+        )
+        await hass.async_block_till_done()
+        from homeassistant.util import dt as dt_util
+        from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+        async_fire_time_changed(hass, dt_util.utcnow() + __import__("datetime").timedelta(seconds=1))
+        await hass.async_block_till_done()
+
+    assert hass.states.get(PLAYER).state == "on"
+    assert hass.states.get("number.lobby_screen_backlight").state == "85"
+
+
+async def test_setup_while_display_is_off(hass: HomeAssistant, fake_display: FakeDisplay) -> None:
+    fake_display.online = False
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Lobby screen",
+        unique_id="a8:23:fe:a2:41:ce",
+        data={"host": "127.0.0.1", "port": fake_display.port, "set_id": 1, "capabilities": {}},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(PLAYER).state == "off"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

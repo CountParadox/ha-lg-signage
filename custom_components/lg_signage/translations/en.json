@@ -1,0 +1,110 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "LG signage display",
+        "description": "Enter the display's IP address. The display must be switched on, and network control must be enabled in its menu.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "set_id": "Set ID",
+          "name": "Name"
+        },
+        "data_description": {
+          "port": "LG displays use 9761.",
+          "set_id": "The Set ID from the display's menu, normally 1. 0 addresses every display."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect. Check that the display is switched on and that the address is right.",
+      "not_lg_display": "The device did not answer like an LG display."
+    },
+    "abort": {
+      "already_configured": "This display is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Polling interval (seconds)",
+          "broadcast_address": "Wake-on-LAN broadcast address"
+        }
+      }
+    }
+  },
+  "entity": {
+    "number": {
+      "backlight": {
+        "name": "Backlight"
+      },
+      "brightness": {
+        "name": "Brightness"
+      },
+      "contrast": {
+        "name": "Contrast"
+      },
+      "color": {
+        "name": "Color"
+      },
+      "sharpness": {
+        "name": "Sharpness"
+      }
+    },
+    "select": {
+      "picture_mode": {
+        "name": "Picture mode"
+      },
+      "energy_saving": {
+        "name": "Energy saving"
+      },
+      "sound_mode": {
+        "name": "Sound mode"
+      },
+      "aspect_ratio": {
+        "name": "Aspect ratio"
+      }
+    },
+    "switch": {
+      "screen_off": {
+        "name": "Screen off"
+      },
+      "remote_lock": {
+        "name": "Remote and key lock"
+      },
+      "osd": {
+        "name": "On-screen display"
+      },
+      "wake_on_lan": {
+        "name": "Wake on LAN"
+      }
+    },
+    "sensor": {
+      "temperature": {
+        "name": "Temperature"
+      }
+    },
+    "remote": {
+      "remote": {
+        "name": "Remote"
+      }
+    }
+  },
+  "services": {
+    "send_command": {
+      "name": "Send raw command",
+      "description": "Sends any command from the LG control manual and returns the reply data.",
+      "fields": {
+        "command": {
+          "name": "Command",
+          "description": "The two command letters, for example kf."
+        },
+        "data": {
+          "name": "Data",
+          "description": "Hex data, for example 0d. ff reads the current value."
+        }
+      }
+    }
+  }
+}

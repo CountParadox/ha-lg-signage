@@ -1,0 +1,15 @@
+{
+  "domain": "lg_signage",
+  "name": "LG Signage Display",
+  "codeowners": [
+    "@CountParadox"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/CountParadox/ha-lg-signage",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/CountParadox/ha-lg-signage/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
