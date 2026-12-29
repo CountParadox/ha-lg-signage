@@ -12,8 +12,10 @@ import pytest
 pytest.importorskip("pytest_homeassistant")
 
 from homeassistant.core import HomeAssistant  # noqa: E402
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError  # noqa: E402
 from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
 from test_api import FakeDisplay  # noqa: E402
+import voluptuous as vol  # noqa: E402
 
 DOMAIN = "lg_signage"
 PLAYER = "media_player.lobby_screen"
@@ -121,6 +123,39 @@ async def test_entities_and_control(hass: HomeAssistant, fake_display: FakeDispl
         return_response=True,
     )
     assert response == {PLAYER: {"response": "27"}}
+
+
+async def test_set_channel(hass: HomeAssistant, fake_display: FakeDisplay) -> None:
+    await _add(hass, fake_display)
+
+    async def tune(**data):
+        await hass.services.async_call(
+            DOMAIN, "set_channel", {"entity_id": PLAYER, **data}, blocking=True
+        )
+
+    await tune(channel=7)
+    assert fake_display.channel == "00 07 10"
+    await hass.async_block_till_done()
+    assert hass.states.get(PLAYER).attributes["source"] == "DTV"
+
+    await tune(channel=350)
+    assert fake_display.channel == "01 5e 10"
+    await tune(channel=10, tuner="analog_antenna")
+    assert fake_display.channel == "00 0a 00"
+
+    with pytest.raises(ServiceValidationError):
+        await tune(channel=200, tuner="analog_antenna")
+    with pytest.raises(vol.Invalid):
+        await tune(channel=10000)
+    assert fake_display.channel == "00 0a 00"
+
+    fake_display.has_tuner = False
+    with pytest.raises(HomeAssistantError, match="no TV tuner"):
+        await tune(channel=7)
+
+    fake_display.online = False
+    with pytest.raises(HomeAssistantError, match="Cannot reach display"):
+        await tune(channel=7)
 
 
 async def test_power_off_and_wake(hass: HomeAssistant, fake_display: FakeDisplay) -> None:

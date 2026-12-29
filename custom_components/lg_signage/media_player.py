@@ -1,4 +1,4 @@
-"""Media player: power, input, volume and mute, plus the raw command action."""
+"""Media player: power, input, volume and mute, plus the channel and raw command actions."""
 
 from __future__ import annotations
 
@@ -17,7 +17,15 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api import CMD_INPUT, CMD_MUTE, CMD_VOLUME, capability_values
-from .const import INPUTS, SERVICE_SEND_COMMAND
+from .const import (
+    DEFAULT_TUNER,
+    INPUTS,
+    MAX_ANALOG_CHANNEL,
+    MAX_CHANNEL,
+    SERVICE_SEND_COMMAND,
+    SERVICE_SET_CHANNEL,
+    TUNERS,
+)
 from .coordinator import LgSignageConfigEntry, LgSignageCoordinator
 from .entity import LgSignageEntity
 
@@ -41,6 +49,16 @@ async def async_setup_entry(
         },
         "async_send_command",
         supports_response=SupportsResponse.OPTIONAL,
+    )
+    platform.async_register_entity_service(
+        SERVICE_SET_CHANNEL,
+        {
+            vol.Required("channel"): vol.All(
+                vol.Coerce(int), vol.Range(min=0, max=MAX_CHANNEL)
+            ),
+            vol.Optional("tuner", default=DEFAULT_TUNER): vol.In(TUNERS),
+        },
+        "async_set_channel",
     )
 
 
@@ -125,3 +143,11 @@ class LgSignageMediaPlayer(LgSignageEntity, MediaPlayerEntity):
     async def async_send_command(self, command: str, data: str) -> ServiceResponse:
         """Send any command from the LG control manual and return the reply data."""
         return {"response": await self.coordinator.async_send(command.lower(), data)}
+
+    async def async_set_channel(self, channel: int, tuner: str) -> None:
+        """Tune the display's own TV tuner."""
+        if tuner.startswith("analog") and channel > MAX_ANALOG_CHANNEL:
+            raise ServiceValidationError(
+                f"Analog channels go up to {MAX_ANALOG_CHANNEL}, not {channel}"
+            )
+        await self.coordinator.async_set_channel(channel, TUNERS[tuner])

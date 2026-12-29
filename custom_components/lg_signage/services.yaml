@@ -14,3 +14,31 @@ send_command:
       example: "0d"
       selector:
         text:
+
+set_channel:
+  target:
+    entity:
+      integration: lg_signage
+      domain: media_player
+  fields:
+    channel:
+      required: true
+      example: 7
+      selector:
+        number:
+          min: 0
+          max: 9999
+          mode: box
+    tuner:
+      default: digital_antenna
+      example: digital_antenna
+      selector:
+        select:
+          translation_key: tuner
+          options:
+            - digital_antenna
+            - digital_antenna_radio
+            - digital_cable
+            - digital_satellite
+            - analog_antenna
+            - analog_cable

@@ -31,13 +31,16 @@ from .api import (
     CMD_SHARPNESS,
     CMD_SOUND_MODE,
     CMD_TEMPERATURE,
+    CMD_TUNE,
     CMD_VOLUME,
     CMD_WAKE_ON_LAN,
     READ,
     LgSignageClient,
+    LgSignageCommandError,
     LgSignageConnectionError,
     LgSignageError,
     send_wake_on_lan,
+    tune_data,
 )
 from .const import (
     CONF_BROADCAST_ADDRESS,
@@ -154,6 +157,19 @@ class LgSignageCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await self.client.command(command, data)
         except LgSignageError as err:
             raise HomeAssistantError(str(err)) from err
+
+    async def async_set_channel(self, channel: int, tuner: int) -> None:
+        """Tune to a channel, then read the state, because the input may change."""
+        try:
+            await self.client.command(CMD_TUNE, tune_data(channel, tuner))
+        except LgSignageCommandError as err:
+            raise HomeAssistantError(
+                f"The display refused channel {channel}. It may have no TV tuner, or "
+                f"no such channel ({err})"
+            ) from err
+        except LgSignageError as err:
+            raise HomeAssistantError(str(err)) from err
+        await self.async_request_refresh()
 
     async def async_turn_off(self) -> None:
         try:

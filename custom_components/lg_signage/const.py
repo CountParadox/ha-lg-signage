@@ -19,9 +19,24 @@ WAKE_RETRY_SECONDS = 5
 WAKE_TIMEOUT_SECONDS = 75
 
 SERVICE_SEND_COMMAND = "send_command"
+SERVICE_SET_CHANNEL = "set_channel"
+
+# Tuner codes for the channel command.
+DEFAULT_TUNER = "digital_antenna"
+TUNERS: dict[str, int] = {
+    "digital_antenna": 0x10,
+    "digital_antenna_radio": 0x20,
+    "digital_cable": 0x90,
+    "digital_satellite": 0x40,
+    "analog_antenna": 0x00,
+    "analog_cable": 0x80,
+}
+MAX_CHANNEL = 9999
+MAX_ANALOG_CHANNEL = 199
 
 # Input codes -> name. The PC-labelled variants of an input share its name.
 INPUTS: dict[int, str] = {
+    0x00: "DTV",
     0x20: "AV",
     0x40: "Component",
     0x60: "RGB",
