@@ -1,6 +1,6 @@
 """Set the integration up inside Home Assistant against the simulated display.
 
-Skipped unless pytest-homeassistant-custom-component is installed.
+Skipped unless pytest-homeassistant is installed.
 """
 
 from __future__ import annotations
@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 import pytest
 
-pytest.importorskip("pytest_homeassistant_custom_component")
+pytest.importorskip("pytest_homeassistant")
 
 from homeassistant.core import HomeAssistant  # noqa: E402
-from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
 from test_api import FakeDisplay  # noqa: E402
 
 DOMAIN = "lg_signage"
@@ -149,7 +149,7 @@ async def test_power_off_and_wake(hass: HomeAssistant, fake_display: FakeDisplay
         )
         await hass.async_block_till_done()
         from homeassistant.util import dt as dt_util
-        from pytest_homeassistant_custom_component.common import async_fire_time_changed
+        from pytest_homeassistant.common import async_fire_time_changed
 
         async_fire_time_changed(hass, dt_util.utcnow() + __import__("datetime").timedelta(seconds=1))
         await hass.async_block_till_done()
