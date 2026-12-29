@@ -105,6 +105,32 @@
           "description": "Hex data, for example 0d. ff reads the current value."
         }
       }
+    },
+    "set_channel": {
+      "name": "Set channel",
+      "description": "Tunes the display's own TV tuner to a channel. Only for displays that have a tuner.",
+      "fields": {
+        "channel": {
+          "name": "Channel",
+          "description": "The channel number (LCN), for example 7."
+        },
+        "tuner": {
+          "name": "Tuner",
+          "description": "Where the channel comes from. Leave it on digital antenna for normal free-to-air TV."
+        }
+      }
+    }
+  },
+  "selector": {
+    "tuner": {
+      "options": {
+        "digital_antenna": "Digital antenna",
+        "digital_antenna_radio": "Digital antenna, radio",
+        "digital_cable": "Digital cable",
+        "digital_satellite": "Digital satellite",
+        "analog_antenna": "Analog antenna",
+        "analog_cable": "Analog cable"
+      }
     }
   }
 }

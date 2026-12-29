@@ -42,6 +42,7 @@ CMD_ENERGY_SAVING = "jq"
 CMD_TEMPERATURE = "dn"
 CMD_WAKE_ON_LAN = "fw"
 CMD_KEY = "mc"
+CMD_TUNE = "ma"
 CMD_MODEL = "fv"
 CMD_SERIAL = "fy"
 CMD_FIRMWARE = "fz"
@@ -97,6 +98,15 @@ def capability_values(value: str | None) -> list[int]:
         return [int(value[i : i + 2], 16) for i in range(0, len(value), 2)]
     except ValueError:
         return []
+
+
+def tune_data(channel: int, tuner: int) -> str:
+    """Data for the 'ma' command as LG documents it for DVB regions.
+
+    Channel high byte, channel low byte, tuner; channel 7 on a digital antenna
+    is "00 07 10". American and Korean models use a longer, different format.
+    """
+    return f"{channel >> 8:02x} {channel & 0xFF:02x} {tuner:02x}"
 
 
 def magic_packet(mac: str) -> bytes:

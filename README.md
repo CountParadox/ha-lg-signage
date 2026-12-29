@@ -16,6 +16,7 @@ no cloud and no pairing.
 - **Remote**: send remote-control key presses (menu, arrows, OK, back, ...).
 - **Other**: sound mode, remote/key lock, on-screen display, Wake on LAN,
   internal temperature.
+- **Set channel action** for displays with a built-in TV tuner.
 - **Raw command action** for anything else in LG's control manual.
 
 The display reports which commands and values it supports, and the integration
@@ -116,6 +117,27 @@ Key names: `power`, `input`, `menu`, `settings`, `home`, `ok`, `up`, `down`,
 `play`, `pause`, `stop`, `rewind`, `fast_forward`, `red`, `green`, `yellow`,
 `blue` and `0`-`9`. A two-digit hex IR key code (for example `5B`) also works.
 
+## TV channels
+
+`lg_signage.set_channel` tunes a display that has its own TV tuner:
+
+```yaml
+action: lg_signage.set_channel
+target:
+  entity_id: media_player.lobby_screen
+data:
+  channel: 7
+```
+
+`tuner` is optional and defaults to `digital_antenna` (free-to-air TV). The others
+are `digital_antenna_radio`, `digital_cable`, `digital_satellite`, `analog_antenna`
+and `analog_cable`.
+
+> This follows LG's published format for Europe, the Middle East and Asia, and has
+> only been tested against a simulated display. LG's American and Korean models use
+> a different format, which is not supported. Displays without a tuner should refuse
+> the command, which shows as an error.
+
 ## Raw commands
 
 `lg_signage.send_command` sends any command from LG's control manual and
@@ -135,6 +157,8 @@ response_variable: answer
 
 - Request: `<cmd> <set id> <data>` followed by a carriage return, for example
   `kf 01 0d`. Reply: `f 01 OK0dx`, or `NG` when the command is refused.
+- `ma 01 00 07 10` tunes channel 7: channel high byte, channel low byte, then the
+  tuner (`10` is a digital antenna).
 - `sk` returns the display's capability list, which this integration reads when
   the display is added.
 

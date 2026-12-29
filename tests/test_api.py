@@ -40,6 +40,8 @@ class FakeDisplay:
         self.limits = {"kf": 0x64, "mg": 0x64, "kk": 0x32}
         self.inputs = {0x90, 0xA0, 0x91, 0xA1, 0x92, 0xA2, 0xC0, 0xD0, 0xE0, 0xE2}
         self.keys: list[int] = []
+        self.has_tuner = True
+        self.channel: str | None = None
         self.log: list[str] = []
         self.server: asyncio.AbstractServer | None = None
         self.port = 0
@@ -85,6 +87,13 @@ class FakeDisplay:
                 return head + "NGffx"
             self.keys.append(int(data, 16))
             return head + f"OK{data}x"
+        if command == "ma":
+            # LG documents the reply as the data bytes without spaces.
+            if not self.has_tuner:
+                return head + f"NG{data[:2]}x"
+            self.channel = data
+            self.values["xb"] = 0x00  # assumed: tuning selects the TV input
+            return head + f"OK{data.replace(' ', '')}x"
         if command not in self.values:
             return head + f"NG{data}x"
         if data != "ff":
@@ -154,6 +163,19 @@ async def test_unreachable_host():
     client = api.LgSignageClient("127.0.0.1", 9, timeout=1.0)
     with pytest.raises(api.LgSignageConnectionError):
         await client.command("ka")
+
+
+def test_tune_data():
+    # The examples in LG's manuals.
+    assert api.tune_data(1, 0x10) == "00 01 10"
+    assert api.tune_data(1000, 0x40) == "03 e8 40"
+    assert api.tune_data(10, 0x00) == "00 0a 00"
+
+
+async def test_tune(display):
+    fake, client = display
+    assert await client.command("ma", api.tune_data(7, 0x10)) == "000710"
+    assert fake.log[-1] == "ma 01 00 07 10"
 
 
 def test_helpers():
