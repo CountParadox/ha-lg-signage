@@ -1,12 +1,11 @@
 # LG Signage Display for Home Assistant
 
-A Home Assistant custom integration (installable through HACS) for LG
-commercial / digital signage displays. It uses LG's RS-232C command set over
-the network (TCP port 9761), so it works locally with no cloud and no pairing.
+Home Assistant integration for LG commercial and digital signage displays. It uses
+LG's RS-232C command set over the network (TCP port 9761), so it works locally with
+no cloud and no pairing.
 
-> **Status:** developed and tested against an LG 43SM5KE-BJ (firmware 03.01.70).
-> Other LG signage models use the same command set and should work, but are
-> untested.
+> **Tested with:** LG 43SM5KE-BJ (firmware 03.01.70). Other LG signage models use
+> the same command set and should work, but are untested.
 
 ## Features
 
@@ -22,7 +21,7 @@ the network (TCP port 9761), so it works locally with no cloud and no pairing.
 The display reports which commands and values it supports, and the integration
 only creates entities and options for those.
 
-## Requirements on the display
+## Requirements
 
 - Network control enabled. On most models this is on by default; if the
   integration cannot connect, look for **LAN** / **Network control** / **IP
@@ -32,11 +31,17 @@ only creates entities and options for those.
 
 ## Installation
 
-### HACS
+### Home Assistant Marketplace
 
-1. In HACS open the menu (top right) and choose **Custom repositories**.
-2. Add `https://github.com/CountParadox/ha-lg-signage` with type **Integration**.
-3. Install **LG Signage Display** and restart Home Assistant.
+[![Open this repository in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=CountParadox&repository=ha-lg-signage&category=integration)
+
+1. Press the button above. If the Marketplace doesn't know this repository yet, it
+   offers to add it as a custom repository first.
+2. Install **LG Signage Display** and restart Home Assistant.
+
+The Marketplace needs Home Assistant 2026.11 or later. On earlier versions, add
+`https://github.com/CountParadox/ha-lg-signage` with type **Integration** under
+**Custom repositories** in HACS.
 
 ### Manual
 
@@ -152,3 +157,7 @@ Windows.
 LG and the LG logo are trademarks of LG Electronics. The logo is used only to
 identify the displays this integration controls; this project is not affiliated
 with or endorsed by LG.
+
+## More integrations
+
+All of my Home Assistant integrations: <https://countparadox.github.io/ha-integrations/>
