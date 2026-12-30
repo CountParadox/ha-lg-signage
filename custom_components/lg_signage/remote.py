@@ -80,3 +80,5 @@ class LgSignageRemote(LgSignageEntity, RemoteEntity):
                     await asyncio.sleep(delay)
                 first = False
                 await self.coordinator.async_send(CMD_KEY, f"{code:02x}")
+        # Keys can change the volume, mute or input.
+        await self.coordinator.async_request_refresh()

@@ -6,10 +6,11 @@ from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
 
 from .api import DEFAULT_PORT, LgSignageClient
-from .const import CONF_SET_ID
+from .const import CONF_SCAN_NOW, CONF_SET_ID
 from .coordinator import LgSignageConfigEntry, LgSignageCoordinator
 
 PLATFORMS: list[Platform] = [
+    Platform.BUTTON,
     Platform.MEDIA_PLAYER,
     Platform.NUMBER,
     Platform.REMOTE,
@@ -32,6 +33,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LgSignageConfigEntry) ->
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
+    if entry.data.get(CONF_SCAN_NOW) and coordinator.is_on:
+        # Asked for when the display was added.
+        coordinator.async_start_scan(inputs=True, channels=True)
     return True
 
 

@@ -31,11 +31,14 @@ CMD_VOLUME = "kf"
 CMD_CONTRAST = "kg"
 CMD_BRIGHTNESS = "kh"
 CMD_COLOR = "ki"
+CMD_TINT = "kj"
 CMD_SHARPNESS = "kk"
 CMD_OSD = "kl"
 CMD_REMOTE_LOCK = "km"
+CMD_BALANCE = "kt"
 CMD_BACKLIGHT = "mg"
 CMD_INPUT = "xb"
+CMD_COLOR_TEMPERATURE = "xu"
 CMD_PICTURE_MODE = "dx"
 CMD_SOUND_MODE = "dy"
 CMD_ENERGY_SAVING = "jq"
@@ -49,7 +52,55 @@ CMD_FIRMWARE = "fz"
 CMD_MAC = "ft"
 CMD_CAPABILITIES = "sk"
 
+INPUT_TV = 0x00
+TUNER_TV = 0x10
+TUNER_RADIO = 0x20
+
+# What commercial TVs (tested: UU640C) accept. They have no capability list, so
+# this stands in for it, less the commands a TV refuses to read.
+TV_CAPABILITIES: dict[str, str] = {
+    CMD_INPUT: "00909192",
+    CMD_VOLUME: "0064",
+    CMD_MUTE: "0001",
+    CMD_SCREEN_OFF: "000110",
+    CMD_BACKLIGHT: "0064",
+    CMD_BRIGHTNESS: "0064",
+    CMD_CONTRAST: "0064",
+    CMD_COLOR: "0064",
+    CMD_TINT: "0064",
+    CMD_COLOR_TEMPERATURE: "0064",
+    CMD_SHARPNESS: "0032",
+    CMD_BALANCE: "0064",
+    CMD_PICTURE_MODE: "0001020304050811",
+    CMD_SOUND_MODE: "010203040507",
+    CMD_ENERGY_SAVING: "0001020304",
+    CMD_ASPECT: "01020609",
+    CMD_REMOTE_LOCK: "0001",
+    CMD_OSD: "0001",
+    CMD_WAKE_ON_LAN: "0001",
+    CMD_TEMPERATURE: "",
+}
+
+# Inputs tried by the input scan.
+SCAN_INPUTS = (
+    0x00, 0x20, 0x40, 0x60, 0x70, 0x80, 0x90, 0x91, 0x92, 0x93, 0x95, 0x96, 0xC0, 0xE0,
+)  # fmt: skip
+# The TV refuses channels it has while its tuner is still starting.
+TUNER_SETTLE_SECONDS = 5.0
+INPUT_SETTLE_SECONDS = 1.0
+SCAN_CHUNK = 25
+
 _REPLY_RE = re.compile(r"^(\w) (\w\w) (OK|NG)(.*)x$", re.DOTALL)
+
+
+def _reply_complete(raw: bytes) -> bool:
+    """True once a whole reply has arrived.
+
+    Replies end in "x", but a capability list also contains "x" characters, so
+    once its "<" has been seen only the closing ">x" ends it. A display without
+    the command refuses it with a plain "k 01 NGffx".
+    """
+    return raw.endswith(b">x" if b"<" in raw else b"x")
 
 
 class LgSignageError(Exception):
@@ -58,6 +109,10 @@ class LgSignageError(Exception):
 
 class LgSignageConnectionError(LgSignageError):
     """The display did not accept a connection (it is off or unreachable)."""
+
+
+class LgSignageScanInterrupted(LgSignageError):
+    """Someone changed the input or switched the display off during a scan."""
 
 
 class LgSignageCommandError(LgSignageError):
@@ -152,10 +207,8 @@ class LgSignageClient:
         request = f"{command} {self.set_id} {data}"
         writer.write(f"{request}\r".encode("ascii"))
         await writer.drain()
-        # The capability list contains "x" characters, so wait for its closing ">x".
-        terminator = b">x" if command == CMD_CAPABILITIES else b"x"
         raw = b""
-        while not raw.endswith(terminator):
+        while not _reply_complete(raw):
             chunk = await reader.read(4096)
             if not chunk:
                 raise ConnectionError("connection closed")
@@ -217,6 +270,9 @@ class LgSignageClient:
             ]
         )
         info: dict = {"capabilities": parse_capabilities(capabilities or "")}
+        if not info["capabilities"]:
+            info["capabilities"] = await self._async_probe_commands()
+            info["is_tv"] = True
         if model:
             info["model"] = hex_to_text(model)
         elif info["capabilities"].get(CMD_MODEL):
@@ -234,3 +290,66 @@ class LgSignageClient:
                     text[i : i + 2] for i in range(0, 12, 2)
                 ).lower()
         return info
+
+    async def _async_probe_commands(self) -> dict[str, str]:
+        """Capabilities of a display without a list, by reading each command."""
+        commands = list(TV_CAPABILITIES)
+        replies = await self.batch([(command, READ) for command in commands])
+        return {
+            command: TV_CAPABILITIES[command]
+            for command, reply in zip(commands, replies, strict=True)
+            if reply is not None
+        }
+
+    async def async_scan_inputs(self) -> list[int]:
+        """Find the inputs by switching to each one, then switch back.
+
+        Some codes are accepted as another name for an input (70 selects HDMI 1),
+        so what counts is the input the display reports afterwards.
+        """
+        original = await self.command(CMD_INPUT)
+        found: list[int] = []
+        try:
+            for code in SCAN_INPUTS:
+                (accepted,) = await self.batch([(CMD_INPUT, f"{code:02x}")])
+                if accepted is None:
+                    continue
+                await asyncio.sleep(INPUT_SETTLE_SECONDS)
+                current = int(await self.command(CMD_INPUT), 16)
+                if current == code and code not in found:
+                    found.append(code)
+        finally:
+            await self.batch([(CMD_INPUT, original)])
+        return found
+
+    async def async_scan_channels(self, last: int) -> dict[int, list[int]]:
+        """Find channels 1 to last by tuning to each: {tuner: channel numbers}.
+
+        The display is left on the TV input. A radio channel is only listed when
+        no TV channel has its number, because TV numbers are accepted as radio too.
+        """
+        await self.command(CMD_INPUT, f"{INPUT_TV:02x}")
+        await asyncio.sleep(TUNER_SETTLE_SECONDS)
+        found = await self._async_try_channels(TUNER_TV, range(1, last + 1))
+        # Try the gaps again, in case the tuner needed longer than expected.
+        gaps = sorted(set(range(1, max(found, default=0))) - set(found))
+        found = sorted(found + await self._async_try_channels(TUNER_TV, gaps))
+        rest = sorted(set(range(1, last + 1)) - set(found))
+        radio = await self._async_try_channels(TUNER_RADIO, rest)
+        return {TUNER_TV: found, TUNER_RADIO: radio}
+
+    async def _async_try_channels(self, tuner: int, channels) -> list[int]:
+        found: list[int] = []
+        for start in range(0, len(channels), SCAN_CHUNK):
+            # In chunks, so that other commands get a turn in between.
+            chunk = channels[start : start + SCAN_CHUNK]
+            current, *replies = await self.batch(
+                [
+                    (CMD_INPUT, READ),
+                    *((CMD_TUNE, tune_data(channel, tuner)) for channel in chunk),
+                ]
+            )
+            if current is None or int(current, 16) != INPUT_TV:
+                raise LgSignageScanInterrupted("The input changed during the scan")
+            found += [c for c, r in zip(chunk, replies, strict=True) if r is not None]
+        return found

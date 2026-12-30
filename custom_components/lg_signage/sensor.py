@@ -21,7 +21,10 @@ async def async_setup_entry(
     entry: LgSignageConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    async_add_entities([LgTemperatureSensor(entry.runtime_data)])
+    coordinator = entry.runtime_data
+    # Signage models do not list this command, but commercial TVs were asked for it.
+    if not coordinator.is_tv or coordinator.supports(CMD_TEMPERATURE):
+        async_add_entities([LgTemperatureSensor(coordinator)])
 
 
 class LgTemperatureSensor(LgSignageEntity, SensorEntity):

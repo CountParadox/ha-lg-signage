@@ -14,7 +14,7 @@ pytest.importorskip("pytest_homeassistant")
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError  # noqa: E402
 from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
-from test_api import FakeDisplay  # noqa: E402
+from test_api import FakeDisplay, FakeTv  # noqa: E402
 import voluptuous as vol  # noqa: E402
 
 DOMAIN = "lg_signage"
@@ -207,3 +207,124 @@ async def test_setup_while_display_is_off(hass: HomeAssistant, fake_display: Fak
     assert hass.states.get(PLAYER).state == "off"
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+@pytest.fixture
+async def fake_tv():
+    fake = FakeTv()
+    await fake.start()
+    with (
+        patch("custom_components.lg_signage.api.TUNER_SETTLE_SECONDS", 0),
+        patch("custom_components.lg_signage.api.INPUT_SETTLE_SECONDS", 0),
+        patch("custom_components.lg_signage.coordinator.asyncio.sleep"),
+        patch(
+            "custom_components.lg_signage.config_flow.async_identify",
+            return_value={
+                "model": "UU640C",
+                "serial": "810KCZPQ0000",
+                "mac": "a8:23:fe:00:00:01",
+                "firmware": "02.70.73",
+            },
+        ),
+    ):
+        yield fake
+    await fake.stop()
+
+
+async def _add_tv(hass: HomeAssistant, fake: FakeTv, scan: bool):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"host": "127.0.0.1", "port": fake.port, "set_id": 1, "name": "Lobby screen"},
+    )
+    assert result["step_id"] == "scan", result
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"scan_now": scan}
+    )
+    assert result["type"] == "create_entry", result
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return result["result"]
+
+
+async def test_tv_scan_and_channels(hass: HomeAssistant, fake_tv: FakeTv) -> None:
+    entry = await _add_tv(hass, fake_tv, scan=True)
+    assert entry.unique_id == "a8:23:fe:00:00:01"
+    assert entry.data["model"] == "UU640C"
+    assert entry.data["channels"] == {"tv": [1, 2, 3, 7, 20], "radio": [25, 200]}
+    assert "scan_now" not in entry.data
+    assert fake_tv.values["xb"] == 0x91  # input and sound are back
+    assert fake_tv.values["ke"] == 1
+
+    player = hass.states.get(PLAYER)
+    assert player.attributes["source"] == "HDMI 2"
+    assert player.attributes["source_list"] == ["TV", "HDMI 1", "HDMI 2", "HDMI 3"]
+    channel = "select.lobby_screen_channel"
+    assert hass.states.get(channel).attributes["options"] == [
+        "1", "2", "3", "7", "20", "25 (radio)", "200 (radio)",
+    ]  # fmt: skip
+    # Refused by this TV, so not offered.
+    assert hass.states.get("sensor.lobby_screen_temperature") is None
+    assert hass.states.get("switch.lobby_screen_wake_on_lan") is None
+    assert hass.states.get("number.lobby_screen_tint").state == "50"
+
+    async def call(domain, service, entity_id, **data):
+        await hass.services.async_call(
+            domain, service, {"entity_id": entity_id, **data}, blocking=True
+        )
+        await hass.async_block_till_done()
+
+    with pytest.raises(ServiceValidationError):
+        await call("media_player", "media_next_track", PLAYER)  # on HDMI 2
+
+    await call("select", "select_option", channel, option="25 (radio)")
+    assert fake_tv.channel == "00 19 20"
+    # The next poll still reads HDMI 2, which must not lose the channel.
+    await entry.runtime_data.async_refresh()
+    assert hass.states.get(channel).state == "25 (radio)"
+    assert hass.states.get(PLAYER).attributes["source"] == "TV"
+    assert hass.states.get(PLAYER).attributes["media_channel"] == "25"
+
+    await call(
+        "media_player", "play_media", PLAYER,
+        media_content_type="channel", media_content_id="7",
+    )  # fmt: skip
+    assert fake_tv.channel == "00 07 10"
+    await call("media_player", "media_next_track", PLAYER)
+    assert fake_tv.keys == [0x00]
+    assert hass.states.get(channel).state == "unknown"
+    with pytest.raises(HomeAssistantError, match="refused channel 8"):
+        await call(DOMAIN, "set_channel", PLAYER, channel=8)
+
+    await call("switch", "turn_on", "switch.lobby_screen_video_mute")
+    assert fake_tv.values["kd"] == 0x10
+    assert hass.states.get("switch.lobby_screen_screen_off").state == "off"
+
+
+async def test_tv_standby(hass: HomeAssistant, fake_tv: FakeTv) -> None:
+    entry = await _add_tv(hass, fake_tv, scan=False)
+    assert "channels" not in entry.data
+    await hass.services.async_call(
+        "media_player", "turn_off", {"entity_id": PLAYER}, blocking=True
+    )
+    assert fake_tv.online and fake_tv.values["ka"] == 0
+    await entry.runtime_data.async_refresh()
+    assert hass.states.get(PLAYER).state == "off"
+    with pytest.raises(HomeAssistantError, match="Switch the display on"):
+        entry.runtime_data.async_start_scan(inputs=True)
+
+    with patch("custom_components.lg_signage.coordinator.send_wake_on_lan"):
+        await hass.services.async_call(
+            "media_player", "turn_on", {"entity_id": PLAYER}, blocking=True
+        )
+    assert fake_tv.values["ka"] == 1
+    await entry.runtime_data.async_refresh()
+    assert hass.states.get(PLAYER).state == "on"
+
+
+async def test_tv_in_standby_cannot_be_added(hass: HomeAssistant, fake_tv: FakeTv) -> None:
+    fake_tv.values["ka"] = 0
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"host": "127.0.0.1", "port": fake_tv.port, "set_id": 1}
+    )
+    assert result["errors"] == {"base": "display_off"}

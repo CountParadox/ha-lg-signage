@@ -108,6 +108,71 @@ class FakeDisplay:
         return head + f"OK{self.values[command]:02x}x"
 
 
+class FakeTv(FakeDisplay):
+    """Answers like an LG UU640C commercial TV (observed on firmware 02.70.73)."""
+
+    TV_CHANNELS = {1, 2, 3, 7, 20}
+    RADIO_CHANNELS = {25, 200}
+    REFUSED = {"sk", "fv", "fy", "fz", "ft", "fw", "dn"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.values |= {"xb": 0x91, "kj": 0x32, "kt": 0x32, "xu": 0x46}
+        self.lagging_input: int | None = None
+
+    def _reply(self, line: str) -> str:
+        command, _, data = line.split(" ", 2)
+        data = data.lower()
+        ng = f"{command[1]} 01 NG{data.replace(' ', '')}x"
+        if command == "ka":
+            self.log.append(line)
+            if data != "ff":
+                self.values["ka"] = int(data, 16)  # stays on the network in standby
+            return f"a 01 OK{self.values['ka']:02x}x"
+        if not self.values["ka"] or command in self.REFUSED:
+            self.log.append(line)
+            return ng
+        if command == "xb" and data == "ff" and self.lagging_input is not None:
+            # The first read after tuning still gives the old input.
+            self.log.append(line)
+            old, self.lagging_input = self.lagging_input, None
+            return f"b 01 OK{old:02x}x"
+        if command == "xb" and data != "ff":
+            self.log.append(line)
+            # 70, 80 and the PC variants are accepted as other names for HDMI.
+            real = {0x70: 0x90, 0x80: 0x90, 0xA0: 0x90, 0xA1: 0x91, 0xA2: 0x92}
+            code = int(data, 16)
+            if real.get(code, code) not in {0x00, 0x90, 0x91, 0x92}:
+                return ng
+            self.values["xb"] = real.get(code, code)
+            return f"b 01 OK{data}x"
+        if command == "ma":
+            self.log.append(line)
+            high, low, tuner = (int(part, 16) for part in data.split())
+            known = {
+                0x10: self.TV_CHANNELS,
+                0x20: self.TV_CHANNELS | self.RADIO_CHANNELS,
+            }.get(tuner, set())
+            if high << 8 | low not in known:
+                return ng
+            self.channel = data
+            if self.values["xb"] != 0x00:
+                self.lagging_input = self.values["xb"]
+            self.values["xb"] = 0x00
+            return f"a 01 OK{data.replace(' ', '')}x"
+        return super()._reply(line)
+
+
+@pytest.fixture
+async def tv(monkeypatch):
+    monkeypatch.setattr(api, "TUNER_SETTLE_SECONDS", 0)
+    monkeypatch.setattr(api, "INPUT_SETTLE_SECONDS", 0)
+    fake = FakeTv()
+    await fake.start()
+    yield fake, api.LgSignageClient("127.0.0.1", fake.port, timeout=1.0)
+    await fake.stop()
+
+
 @pytest.fixture
 async def display():
     fake = FakeDisplay()
@@ -187,3 +252,57 @@ def test_helpers():
         api.magic_packet("nope")
     assert api.parse_capabilities("garbage") == {}
     assert api.capability_values("NA") == []
+
+
+async def test_tv_without_capability_list(tv):
+    # A refused "sk" ends in "x" and not ">x"; waiting for ">x" timed out.
+    _, client = tv
+    info = await client.async_get_info()
+    assert info["is_tv"] is True
+    assert "model" not in info
+    assert info["capabilities"]["xb"] == "00909192"
+    assert info["capabilities"]["kj"] == "0064"
+    assert "fw" not in info["capabilities"]
+    assert "dn" not in info["capabilities"]
+
+
+async def test_scan_inputs(tv):
+    fake, client = tv
+    assert await client.async_scan_inputs() == [0x00, 0x90, 0x91, 0x92]
+    assert fake.values["xb"] == 0x91  # back where it was
+
+
+async def test_scan_channels(tv):
+    _, client = tv
+    assert await client.async_scan_channels(200) == {
+        0x10: [1, 2, 3, 7, 20],
+        0x20: [25, 200],
+    }
+
+
+async def test_scan_retries_channels_refused_at_first(tv, monkeypatch):
+    fake, client = tv
+    reply = fake._reply
+
+    def slow_tuner(line):
+        if line == "ma 01 00 07 10" and line not in fake.log:
+            fake.log.append(line)
+            return "a 01 NG000710x"
+        return reply(line)
+
+    monkeypatch.setattr(fake, "_reply", slow_tuner)
+    assert (await client.async_scan_channels(30))[0x10] == [1, 2, 3, 7, 20]
+
+
+async def test_scan_stops_when_the_input_changes(tv, monkeypatch):
+    fake, client = tv
+    reply = fake._reply
+
+    def change_input(line):
+        if line == "ma 01 00 1e 10":
+            fake.values["xb"] = 0x90
+        return reply(line)
+
+    monkeypatch.setattr(fake, "_reply", change_input)
+    with pytest.raises(api.LgSignageScanInterrupted):
+        await client.async_scan_channels(200)
