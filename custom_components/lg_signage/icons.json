@@ -15,6 +15,15 @@
       },
       "sharpness": {
         "default": "mdi:image-filter-center-focus"
+      },
+      "tint": {
+        "default": "mdi:invert-colors"
+      },
+      "color_temperature": {
+        "default": "mdi:thermometer-lines"
+      },
+      "balance": {
+        "default": "mdi:pan-horizontal"
       }
     },
     "select": {
@@ -29,6 +38,9 @@
       },
       "aspect_ratio": {
         "default": "mdi:aspect-ratio"
+      },
+      "channel": {
+        "default": "mdi:television-classic"
       }
     },
     "switch": {
@@ -43,11 +55,22 @@
       },
       "wake_on_lan": {
         "default": "mdi:lan-connect"
+      },
+      "video_mute": {
+        "default": "mdi:video-off"
       }
     },
     "remote": {
       "remote": {
         "default": "mdi:remote"
+      }
+    },
+    "button": {
+      "scan_inputs": {
+        "default": "mdi:video-input-hdmi"
+      },
+      "scan_channels": {
+        "default": "mdi:radar"
       }
     }
   },

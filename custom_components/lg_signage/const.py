@@ -10,13 +10,23 @@ CONF_SERIAL = "serial"
 CONF_FIRMWARE = "firmware"
 CONF_BROADCAST_ADDRESS = "broadcast_address"
 CONF_SCAN_INTERVAL = "scan_interval"
+CONF_IS_TV = "is_tv"
+CONF_CHANNELS = "channels"
+CONF_SCAN_NOW = "scan_now"
+CONF_LAST_CHANNEL = "last_channel"
 
 DEFAULT_SCAN_INTERVAL = 15
 DEFAULT_BROADCAST_ADDRESS = "255.255.255.255"
+# Highest channel number the channel scan tries.
+DEFAULT_LAST_CHANNEL = 999
 
 # How long to keep checking for the display after a wake packet.
 WAKE_RETRY_SECONDS = 5
 WAKE_TIMEOUT_SECONDS = 75
+
+# After tuning or changing the input, the display reports the old input for a
+# moment (up to 0.7 seconds on a UU640C).
+INPUT_LAG_SECONDS = 2
 
 SERVICE_SEND_COMMAND = "send_command"
 SERVICE_SET_CHANNEL = "set_channel"
@@ -57,6 +67,14 @@ INPUTS: dict[int, str] = {
     0xE0: "webOS player",
     0xE1: "Others",
     0xE2: "Multi screen",
+}
+
+# Commercial TVs have plain HDMI ports behind the codes signage models share.
+TV_INPUTS: dict[int, str] = {
+    **INPUTS,
+    0x00: "TV",
+    0x92: "HDMI 3",
+    0xA2: "HDMI 3",
 }
 
 PICTURE_MODES: dict[int, str] = {
@@ -117,6 +135,18 @@ KEYS: dict[str, int] = {
     "volume_down": 0x03,
     "mute": 0x09,
     "info": 0xAA,
+    "channel_up": 0x00,
+    "channel_down": 0x01,
+    "last_channel": 0x1A,
+    "channel_list": 0x53,
+    "guide": 0xAB,
+    "favorites": 0x1E,
+    "quick_menu": 0x45,
+    "subtitle": 0x39,
+    "teletext": 0x20,
+    "hdmi_1": 0xCE,
+    "hdmi_2": 0xCC,
+    "hdmi_3": 0xE9,
     "play": 0xB0,
     "pause": 0xBA,
     "stop": 0xB1,
@@ -137,3 +167,6 @@ KEYS: dict[str, int] = {
     "8": 0x18,
     "9": 0x19,
 }
+
+# Keys that can change the channel, after which the channel is unknown.
+CHANNEL_KEYS = frozenset({0x00, 0x01, 0x1A, 0x44, *range(0x10, 0x1A)})

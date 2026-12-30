@@ -15,10 +15,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api import (
     CMD_BACKLIGHT,
+    CMD_BALANCE,
     CMD_BRIGHTNESS,
     CMD_COLOR,
+    CMD_COLOR_TEMPERATURE,
     CMD_CONTRAST,
     CMD_SHARPNESS,
+    CMD_TINT,
     capability_values,
 )
 from .coordinator import LgSignageConfigEntry, LgSignageCoordinator
@@ -41,6 +44,17 @@ NUMBERS: tuple[LgNumberDescription, ...] = (
     ),
     LgNumberDescription(
         key="color", command=CMD_COLOR, entity_category=EntityCategory.CONFIG
+    ),
+    LgNumberDescription(
+        key="tint", command=CMD_TINT, entity_category=EntityCategory.CONFIG
+    ),
+    LgNumberDescription(
+        key="color_temperature",
+        command=CMD_COLOR_TEMPERATURE,
+        entity_category=EntityCategory.CONFIG,
+    ),
+    LgNumberDescription(
+        key="balance", command=CMD_BALANCE, entity_category=EntityCategory.CONFIG
     ),
     LgNumberDescription(
         key="sharpness",

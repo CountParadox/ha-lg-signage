@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import voluptuous as vol
 
 from homeassistant.components.media_player import (
+    BrowseMedia,
+    MediaClass,
     MediaPlayerDeviceClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
+    MediaType,
 )
 from homeassistant.core import HomeAssistant, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
@@ -16,10 +21,19 @@ from homeassistant.helpers import entity_platform
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .api import CMD_INPUT, CMD_MUTE, CMD_VOLUME, capability_values
+from .api import (
+    CMD_INPUT,
+    CMD_KEY,
+    CMD_MUTE,
+    CMD_VOLUME,
+    INPUT_TV,
+    TUNER_RADIO,
+    TUNER_TV,
+    capability_values,
+)
 from .const import (
     DEFAULT_TUNER,
-    INPUTS,
+    KEYS,
     MAX_ANALOG_CHANNEL,
     MAX_CHANNEL,
     SERVICE_SEND_COMMAND,
@@ -83,6 +97,13 @@ class LgSignageMediaPlayer(LgSignageEntity, MediaPlayerEntity):
             features |= MediaPlayerEntityFeature.VOLUME_MUTE
         if coordinator.supports(CMD_INPUT):
             features |= MediaPlayerEntityFeature.SELECT_SOURCE
+        if coordinator.has_tuner:
+            features |= (
+                MediaPlayerEntityFeature.PLAY_MEDIA
+                | MediaPlayerEntityFeature.BROWSE_MEDIA
+                | MediaPlayerEntityFeature.NEXT_TRACK
+                | MediaPlayerEntityFeature.PREVIOUS_TRACK
+            )
         self._attr_supported_features = features
 
         # One source per input name; the first code listed for a name is used to
@@ -90,8 +111,11 @@ class LgSignageMediaPlayer(LgSignageEntity, MediaPlayerEntity):
         codes = capability_values(coordinator.capabilities.get(CMD_INPUT))
         self._sources: dict[str, int] = {}
         for code in codes or DEFAULT_INPUTS:
-            self._sources.setdefault(INPUTS.get(code, f"Input {code:02X}"), code)
+            self._sources.setdefault(self._input_name(code), code)
         self._attr_source_list = list(self._sources)
+
+    def _input_name(self, code: int) -> str:
+        return self.coordinator.input_names.get(code, f"Input {code:02X}")
 
     @property
     def state(self) -> MediaPlayerState:
@@ -100,9 +124,22 @@ class LgSignageMediaPlayer(LgSignageEntity, MediaPlayerEntity):
     @property
     def source(self) -> str | None:
         code = self.coordinator.value(CMD_INPUT)
-        if code is None:
-            return None
-        return INPUTS.get(code, f"Input {code:02X}")
+        return None if code is None else self._input_name(code)
+
+    @property
+    def media_content_type(self) -> str | None:
+        return MediaType.CHANNEL if self.coordinator.channel else None
+
+    @property
+    def media_channel(self) -> str | None:
+        """The channel last tuned from here; the display cannot be asked."""
+        channel = self.coordinator.channel
+        return str(channel[0]) if channel else None
+
+    @property
+    def media_title(self) -> str | None:
+        channel = self.media_channel
+        return f"Channel {channel}" if channel else None
 
     @property
     def volume_level(self) -> float | None:
@@ -139,6 +176,72 @@ class LgSignageMediaPlayer(LgSignageEntity, MediaPlayerEntity):
 
     async def async_mute_volume(self, mute: bool) -> None:
         await self.coordinator.async_set(CMD_MUTE, 0 if mute else 1)
+
+    async def async_media_next_track(self) -> None:
+        """Channel up."""
+        await self._async_channel_key("channel_up")
+
+    async def async_media_previous_track(self) -> None:
+        """Channel down."""
+        await self._async_channel_key("channel_down")
+
+    async def _async_channel_key(self, key: str) -> None:
+        if self.coordinator.value(CMD_INPUT) != INPUT_TV:
+            raise ServiceValidationError("The display is not on its TV input")
+        await self.coordinator.async_send(CMD_KEY, f"{KEYS[key]:02x}")
+
+    async def async_play_media(
+        self, media_type: MediaType | str, media_id: str, **kwargs: Any
+    ) -> None:
+        """Tune to a channel: media_id is its number, or "radio:<number>"."""
+        if media_type != MediaType.CHANNEL:
+            raise ServiceValidationError("Only media type 'channel' can be played")
+        kind, _, number = media_id.rpartition(":")
+        if (
+            kind not in ("", "tv", "radio")
+            or not number.isdecimal()
+            or int(number) > MAX_CHANNEL
+        ):
+            raise ServiceValidationError(f"Not a channel number: {media_id}")
+        channel = int(number)
+        radio = kind == "radio" or (
+            not kind and channel in self.coordinator.radio_channels
+        )
+        await self.coordinator.async_set_channel(
+            channel, TUNER_RADIO if radio else TUNER_TV
+        )
+
+    async def async_browse_media(
+        self,
+        media_content_type: MediaType | str | None = None,
+        media_content_id: str | None = None,
+    ) -> BrowseMedia:
+        """List the channels found by the channel scan."""
+
+        def item(title: str, media_id: str) -> BrowseMedia:
+            return BrowseMedia(
+                media_class=MediaClass.CHANNEL,
+                media_content_type=MediaType.CHANNEL,
+                media_content_id=media_id,
+                title=title,
+                can_play=True,
+                can_expand=False,
+            )
+
+        coordinator = self.coordinator
+        return BrowseMedia(
+            media_class=MediaClass.DIRECTORY,
+            media_content_type=MediaType.CHANNELS,
+            media_content_id="",
+            title="Channels",
+            can_play=False,
+            can_expand=True,
+            children_media_class=MediaClass.CHANNEL,
+            children=[
+                *(item(f"Channel {c}", f"tv:{c}") for c in coordinator.tv_channels),
+                *(item(f"Radio {c}", f"radio:{c}") for c in coordinator.radio_channels),
+            ],
+        )
 
     async def async_send_command(self, command: str, data: str) -> ServiceResponse:
         """Send any command from the LG control manual and return the reply data."""

@@ -14,11 +14,19 @@
           "port": "LG displays use 9761.",
           "set_id": "The Set ID from the display's menu, normally 1. 0 addresses every display."
         }
+      },
+      "scan": {
+        "title": "Scan for inputs and channels",
+        "description": "This TV cannot list its inputs and channels, so they are found by trying each one. The TV is muted and switches through them for about two minutes, then returns to its current input. You can also do this later with the scan buttons.",
+        "data": {
+          "scan_now": "Scan now"
+        }
       }
     },
     "error": {
       "cannot_connect": "Could not connect. Check that the display is switched on and that the address is right.",
-      "not_lg_display": "The device did not answer like an LG display."
+      "not_lg_display": "The device did not answer like an LG display.",
+      "display_off": "The display is in standby. Switch it on and try again."
     },
     "abort": {
       "already_configured": "This display is already configured."
@@ -29,7 +37,8 @@
       "init": {
         "data": {
           "scan_interval": "Polling interval (seconds)",
-          "broadcast_address": "Wake-on-LAN broadcast address"
+          "broadcast_address": "Wake-on-LAN broadcast address",
+          "last_channel": "Highest channel number to scan"
         }
       }
     }
@@ -50,6 +59,15 @@
       },
       "sharpness": {
         "name": "Sharpness"
+      },
+      "tint": {
+        "name": "Tint"
+      },
+      "color_temperature": {
+        "name": "Color temperature"
+      },
+      "balance": {
+        "name": "Balance"
       }
     },
     "select": {
@@ -64,6 +82,9 @@
       },
       "aspect_ratio": {
         "name": "Aspect ratio"
+      },
+      "channel": {
+        "name": "Channel"
       }
     },
     "switch": {
@@ -78,6 +99,9 @@
       },
       "wake_on_lan": {
         "name": "Wake on LAN"
+      },
+      "video_mute": {
+        "name": "Video mute"
       }
     },
     "sensor": {
@@ -88,6 +112,14 @@
     "remote": {
       "remote": {
         "name": "Remote"
+      }
+    },
+    "button": {
+      "scan_inputs": {
+        "name": "Scan inputs"
+      },
+      "scan_channels": {
+        "name": "Scan channels"
       }
     }
   },

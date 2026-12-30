@@ -14,6 +14,8 @@ from .api import (
     CMD_ENERGY_SAVING,
     CMD_PICTURE_MODE,
     CMD_SOUND_MODE,
+    TUNER_RADIO,
+    TUNER_TV,
     capability_values,
 )
 from .const import ASPECT_RATIOS, ENERGY_SAVING, PICTURE_MODES, SOUND_MODES
@@ -62,6 +64,8 @@ async def async_setup_entry(
         for description in SELECTS
         if coordinator.supports(description.command)
     )
+    if coordinator.tv_channels or coordinator.radio_channels:
+        async_add_entities([LgChannelSelect(coordinator)])
 
 
 class LgSelect(LgSignageEntity, SelectEntity):
@@ -88,3 +92,29 @@ class LgSelect(LgSignageEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         await self.coordinator.async_set(self._command, self._codes[option])
+
+
+class LgChannelSelect(LgSignageEntity, SelectEntity):
+    """The channels found by the channel scan.
+
+    Shows the channel last chosen from Home Assistant. It is unknown after the
+    channel was changed in another way that can be noticed.
+    """
+
+    def __init__(self, coordinator: LgSignageCoordinator) -> None:
+        super().__init__(coordinator, "channel")
+        self._channels = {
+            **{str(c): (c, TUNER_TV) for c in coordinator.tv_channels},
+            **{f"{c} (radio)": (c, TUNER_RADIO) for c in coordinator.radio_channels},
+        }
+        self._attr_options = list(self._channels)
+
+    @property
+    def current_option(self) -> str | None:
+        for option, channel in self._channels.items():
+            if channel == self.coordinator.channel:
+                return option
+        return None
+
+    async def async_select_option(self, option: str) -> None:
+        await self.coordinator.async_set_channel(*self._channels[option])

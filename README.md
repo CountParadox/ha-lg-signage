@@ -4,8 +4,9 @@ Home Assistant integration for LG commercial and digital signage displays. It us
 LG's RS-232C command set over the network (TCP port 9761), so it works locally with
 no cloud and no pairing.
 
-> **Tested with:** LG 43SM5KE-BJ (firmware 03.01.70). Other LG signage models use
-> the same command set and should work, but are untested.
+> **Tested with:** LG 43SM5KE-BJ signage display (firmware 03.01.70) and LG UU640C
+> commercial TV (firmware 02.70.73). Other LG signage displays and commercial TVs
+> with the same command set, such as the UR640 series, should work, but are untested.
 
 ## Features
 
@@ -16,11 +17,14 @@ no cloud and no pairing.
 - **Remote**: send remote-control key presses (menu, arrows, OK, back, ...).
 - **Other**: sound mode, remote/key lock, on-screen display, Wake on LAN,
   internal temperature.
-- **Set channel action** for displays with a built-in TV tuner.
+- **TV channels** on displays with a tuner: tune directly to a channel number (LCN),
+  pick from a list of scanned channels, channel up and down.
+- **Input and channel scan** for commercial TVs, which cannot list them.
 - **Raw command action** for anything else in LG's control manual.
 
-The display reports which commands and values it supports, and the integration
-only creates entities and options for those.
+Signage displays report which commands and values they support, and the integration
+only creates entities and options for those. Commercial TVs have no such list, so the
+integration reads each command once and leaves out those the TV refuses.
 
 ## Requirements
 
@@ -64,9 +68,24 @@ it, so the integration can read its model, MAC address and capabilities.
 Options (the **Configure** button): polling interval and the Wake-on-LAN
 broadcast address.
 
+### Scanning a commercial TV
+
+A commercial TV cannot say which inputs and channels it has. When you add one, the
+integration offers to find them by trying each input and then each channel number up
+to 999. During the scan, which takes about two minutes, the TV is muted and visibly
+switches around. Afterwards it returns to the input it was on, and a notification
+shows what was found.
+
+Changing the input or switching the TV off stops the scan. Run it again with the
+**Scan inputs** and **Scan channels** buttons, for example after retuning the TV. A
+lower **Highest channel number to scan** in the options makes it quicker.
+
 ## Power on and off
 
-These displays leave the network when they are switched off. That has two
+The UU640C commercial TV stays on the network in standby, so it is switched on and
+off directly. It takes under a minute to start, and does not answer while it does.
+
+Signage displays leave the network when they are switched off. That has two
 consequences:
 
 - **Off is detected by the display no longer answering.** A display that is
@@ -86,12 +105,13 @@ switch instead of turning the display off.
 
 | Type | Entities |
 | --- | --- |
-| Media player | The display: power, input, volume, mute |
-| Number | Backlight, Brightness, Contrast, Color, Sharpness |
-| Select | Picture mode, Energy saving, Sound mode, Aspect ratio |
-| Switch | Screen off, Remote and key lock, On-screen display, Wake on LAN |
+| Media player | The display: power, input, volume, mute, channels |
+| Number | Backlight, Brightness, Contrast, Color, Tint, Color temperature, Sharpness, Balance |
+| Select | Channel (after a channel scan), Picture mode, Energy saving, Sound mode, Aspect ratio |
+| Switch | Screen off, Video mute, Remote and key lock, On-screen display, Wake on LAN |
 | Sensor | Temperature |
 | Remote | Remote key presses |
+| Button | Scan inputs, Scan channels |
 
 Everything except the media player and remote is unavailable while the display
 is off.
@@ -115,7 +135,9 @@ data:
 Key names: `power`, `input`, `menu`, `settings`, `home`, `ok`, `up`, `down`,
 `left`, `right`, `back`, `exit`, `volume_up`, `volume_down`, `mute`, `info`,
 `play`, `pause`, `stop`, `rewind`, `fast_forward`, `red`, `green`, `yellow`,
-`blue` and `0`-`9`. A two-digit hex IR key code (for example `5B`) also works.
+`blue`, `0`-`9`, `channel_up`, `channel_down`, `last_channel`, `channel_list`,
+`guide`, `favorites`, `quick_menu`, `subtitle`, `teletext`, `hdmi_1`, `hdmi_2` and
+`hdmi_3`. A two-digit hex IR key code (for example `5B`) also works.
 
 ## TV channels
 
@@ -133,8 +155,16 @@ data:
 are `digital_antenna_radio`, `digital_cable`, `digital_satellite`, `analog_antenna`
 and `analog_cable`.
 
-> This follows LG's published format for Europe, the Middle East and Asia, and has
-> only been tested against a simulated display. LG's American and Korean models use
+`media_player.play_media` does the same, with `channel` as the media type and the
+number as the ID (`radio:25` for a radio channel). Next and previous track are channel
+up and down. After a channel scan, the **Channel** select and the media browser list
+the channels.
+
+The display cannot report its current channel. Home Assistant shows the one it last
+tuned to, which is wrong if someone then uses the TV's own remote.
+
+> This follows LG's published format for Europe, the Middle East and Asia, and is
+> tested on a UU640C with Australian free-to-air channels. LG's American and Korean models use
 > a different format, which is not supported. Displays without a tuner should refuse
 > the command, which shows as an error.
 
@@ -161,6 +191,10 @@ response_variable: answer
   tuner (`10` is a digital antenna).
 - `sk` returns the display's capability list, which this integration reads when
   the display is added.
+
+- Commercial TVs refuse `sk` (`k 01 NGffx`) and the model, serial, firmware and MAC
+  commands. Those facts are read from the TV's UPnP descriptions instead.
+- `ma` is refused for a channel the TV does not have, which is what the scan relies on.
 
 ## Development
 
